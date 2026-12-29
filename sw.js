@@ -1,4 +1,50 @@
-const CACHE_NAME = "fatoum-pwa-v2";
+const CACHE_NAME = "fatoum-pwa-v3";
+
+/* ===== Firebase Cloud Messaging ===== */
+const FCM_VERSION = "13.5.1";
+
+// يجب تسجيل هذا المستمع قبل تحميل Firebase حتى يعمل عند الضغط على أي إشعار
+self.addEventListener("notificationclick", (event) => {
+  event.stopImmediatePropagation();
+  event.notification.close();
+  const appUrl = self.registration.scope;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true })
+      .then((windows) => {
+        const open = windows.find((client) => client.url.startsWith(appUrl));
+        return open ? open.focus() : self.clients.openWindow(appUrl);
+      })
+  );
+});
+
+importScripts(
+  `https://www.gstatic.com/firebasejs/${FCM_VERSION}/firebase-app-compat.js`,
+  `https://www.gstatic.com/firebasejs/${FCM_VERSION}/firebase-messaging-compat.js`
+);
+
+// هذه القيم عامة بطبيعتها وليست مفاتيح سرية
+firebase.initializeApp({
+  apiKey: "AIzaSyAqgBKuAXiQgP-WSde0_Qh4-6JPczGntbw",
+  authDomain: "fatie-7b476.firebaseapp.com",
+  projectId: "fatie-7b476",
+  storageBucket: "fatie-7b476.firebasestorage.app",
+  messagingSenderId: "936159943353",
+  appId: "1:936159943353:web:b0cd89c712ddf04489d968"
+});
+
+firebase.messaging().onBackgroundMessage((payload) => {
+  // الرسائل التي تحمل notification يعرضها Firebase تلقائيًا (نمنع التكرار)
+  if (payload.notification) return;
+  const data = payload.data || {};
+  return self.registration.showNotification(data.title || "عالم فطّوم 🌿", {
+    body: data.body || "لديكِ تذكير جديد من عالم فطّوم.",
+    icon: "icons/icon-192.png",
+    badge: "icons/icon-192.png",
+    dir: "rtl",
+    lang: "ar",
+    tag: data.tag || undefined
+  });
+});
 
 const APP_SHELL = [
   "./",
@@ -20,6 +66,8 @@ self.addEventListener("install", (event) => {
 // يُفعَّل الإصدار الجديد عند الضغط على زر التحديث في الصفحة
 self.addEventListener("message", (event) => {
   if (event.data === "skip") self.skipWaiting();
+  // تتحقق الصفحة من أن العامل النشط يدعم الإشعارات
+  if (event.data === "fcm-check") event.ports[0]?.postMessage(FCM_VERSION);
 });
 
 self.addEventListener("activate", (event) => {

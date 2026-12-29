@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f8e9ed">
 <meta name="theme-color" content="#b96e83">
 <meta name="description" content="عالم فطّوم: مساحة شخصية للتعلّم والحفظ والدراسة والإنجاز اليومي.">
 <title>عالم فطّوم | حديقة الإنجاز</title>
@@ -176,6 +175,7 @@ try{const k='fatimaGarden_v2',r=localStorage.getItem(k);if(r){if(!localStorage.g
   <section id="pwaStatus" class="panel" style="margin:10px 0 14px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
     <div><strong style="font-size:13px">📱 عالم فطّوم على هاتفك</strong><div id="pwaStatusText" class="hint">يمكن تثبيت التطبيق بعد نشره على رابط آمن (HTTPS). بياناتك محفوظة محليًا على هذا الجهاز.</div></div>
     <span id="pwaState" class="chip">حفظ محلي</span>
+    <div id="pushInfo" style="flex-basis:100%" hidden><div id="pushStatus" class="hint" role="status" aria-live="polite"></div><button type="button" class="small-btn" id="copyTokenBtn" hidden>📋 نسخ رمز الجهاز (FCM)</button></div>
   </section>
 
   <nav class="navrail" aria-label="التنقل السريع"></nav>
@@ -537,7 +537,6 @@ const _save=save;save=function(){_save();try{const snapshot=JSON.stringify(state
 function exportData(){const payload={...state,_app:'FatimaGarden',_version:3,_exportedAt:new Date().toISOString()};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='حديقة-فاطمة-نسخة-احتياطية-'+todayKey()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);toast('أُنشئت نسخة احتياطية كاملة.');}
 function importData(e){const f=e.target.files?.[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const x=JSON.parse(r.result);if(!x||typeof x!=='object'||!Array.isArray(x.surahs)||!Array.isArray(x.lessons))throw Error('invalid');if(!confirm('سيتم استبدال البيانات الحالية بمحتوى النسخة الاحتياطية. هل تتابعين؟'))return;const clean={...x};delete clean._app;delete clean._version;delete clean._exportedAt;state={...state,...clean};save();render();renderExtra();location.reload();}catch(err){toast('تعذّرت الاستعادة: الملف غير صالح أو لا يخص هذا التطبيق.');}finally{e.target.value='';};};r.readAsText(f);}
 load();document.documentElement.dataset.theme=state.theme==='dark'?'dark':'light';$('themeBtn').textContent=state.theme==='dark'?'☀ المظهر':'◐ المظهر';if(state.timerSnapshot){Object.assign(timer,state.timerSnapshot);if(!timer.paused&&timer.endsAt&&timer.endsAt>Date.now()){timer.remaining=Math.ceil((timer.endsAt-Date.now())/1000);timer.interval=setInterval(updateTimer,250);$('timerStatus').textContent='استُعيدت جلسة التركيز السابقة.';}else if(!timer.paused){timer.remaining=0;timer.paused=true;timer.endsAt=null;}}render();renderExtra();updateTimer();document.body.classList.toggle('no-motion',!state.motion);document.addEventListener('click',e=>{if(e.target.closest('button'))tone('tap');},{passive:true});
-if('serviceWorker' in navigator && location.protocol!=='file:'){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
 </script>
 <script>/* v4: مواسم النمو الشخصي */
 (()=>{
@@ -1033,26 +1032,128 @@ addEventListener('pointerdown',e=>{if(!state.motion||matchMedia('(prefers-reduce
  const statusText=document.getElementById('pwaStatusText');
  const stateChip=document.getElementById('pwaState');
  let installPrompt=null;
+ let swPromise=null,fcmToken='',busy=false;
  const isSecure=location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1';
  const installed=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
  function status(){
    if(!isSecure){statusText.textContent='الملف جاهز للتثبيت، لكن يلزم نشره على رابط HTTPS مجاني لتفعيل PWA.';stateChip.textContent='بانتظار الاستضافة';}
    else if(installed()){statusText.textContent='التطبيق مثبت ويعمل في وضع مستقل. بياناتك محفوظة محليًا على هذا الجهاز.';stateChip.textContent='مثبّت';installBtn.hidden=true;}
    else {statusText.textContent='التطبيق جاهز للتثبيت. بياناتك تحفظ على هذا الجهاز فقط ولا تنتقل إلى جهاز آخر.';stateChip.textContent='جاهز للتثبيت';}
-   if('Notification' in window){notifyBtn.textContent=Notification.permission==='granted'?'🔔 التذكيرات مفعّلة':Notification.permission==='denied'?'🔕 الإشعارات محظورة':'🔔 تفعيل التذكيرات';}
+   if('Notification' in window){notifyBtn.textContent=Notification.permission==='denied'?'🔕 الإشعارات محظورة':busy?'⏳ جارٍ التفعيل…':fcmToken&&Notification.permission==='granted'?'🔔 التذكيرات مفعّلة':'🔔 تفعيل التذكيرات';}
  }
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;installBtn.hidden=false;status();});
  window.addEventListener('appinstalled',()=>{installPrompt=null;installBtn.hidden=true;statusText.textContent='تم تثبيت عالم فطّوم بنجاح.';status();});
  installBtn.addEventListener('click',async()=>{if(!installPrompt){alert('إذا لم يظهر خيار التثبيت، افتح قائمة Chrome ثم اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».');return;}installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;installBtn.hidden=true;});
+ /* ===== Firebase Cloud Messaging ===== */
+ const FCM_VERSION='13.5.1';
+ const FCM_FLAG='fatoum_fcm_enabled';
+ const VAPID_KEY='BIY-wPRmzvtSI95VZ2itSawdTGTX6eOEKUxxP-g20A7enG0jFvBohRIntKgRWQmFH2w-t40Z0Q0akg1utJCrPq4';
+ // قيم عامة بطبيعتها؛ لا يوضع هنا أي Server Key أو Service Account
+ const FIREBASE_CONFIG={apiKey:'AIzaSyAqgBKuAXiQgP-WSde0_Qh4-6JPczGntbw',authDomain:'fatie-7b476.firebaseapp.com',projectId:'fatie-7b476',storageBucket:'fatie-7b476.firebasestorage.app',messagingSenderId:'936159943353',appId:'1:936159943353:web:b0cd89c712ddf04489d968'};
+ const pushInfo=document.getElementById('pushInfo');
+ const pushStatus=document.getElementById('pushStatus');
+ const copyBtn=document.getElementById('copyTokenBtn');
+ let messagingPromise=null;
+
+ function showPush(message){pushInfo.hidden=false;pushStatus.textContent=message;}
+ function fail(message){const error=new Error(message);error.friendly=true;return error;}
+ function registerSW(){
+   if(!swPromise)swPromise=navigator.serviceWorker.register('./sw.js').catch(e=>{swPromise=null;throw e;});
+   return swPromise;
+ }
+ function loadScript(src){
+   return new Promise((resolve,reject)=>{
+     const s=document.createElement('script');s.src=src;s.onload=resolve;
+     s.onerror=()=>{s.remove();reject(fail('تعذّر تحميل Firebase؛ تحققي من الاتصال بالإنترنت ثم أعيدي المحاولة.'));};
+     document.head.append(s);
+   });
+ }
+ function getMessagingOnce(){
+   if(!messagingPromise)messagingPromise=(async()=>{
+     const base='https://www.gstatic.com/firebasejs/'+FCM_VERSION+'/';
+     if(!window.firebase?.apps)await loadScript(base+'firebase-app-compat.js');
+     if(!window.firebase.messaging)await loadScript(base+'firebase-messaging-compat.js');
+     if(!(await firebase.messaging.isSupported()))throw fail('هذا المتصفح لا يدعم إشعارات Push.');
+     if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
+     const messaging=firebase.messaging();
+     // عندما يكون التطبيق ظاهرًا لا يعرض Firebase الإشعار تلقائيًا
+     messaging.onMessage(async payload=>{
+       const d={...payload.data,...payload.notification};
+       const title=d.title||'عالم فطّوم 🌿',body=d.body||'لديكِ تذكير جديد من عالم فطّوم.';
+       toast('🔔 '+title);
+       try{const reg=await registerSW();await reg.showNotification(title,{body,icon:'icons/icon-192.png',badge:'icons/icon-192.png',dir:'rtl',lang:'ar',tag:d.tag||undefined});}catch(e){console.warn('FCM foreground:',e);}
+     });
+     return messaging;
+   })().catch(e=>{messagingPromise=null;throw e;});
+   return messagingPromise;
+ }
+ // هل العامل النشط هو النسخة الداعمة للإشعارات؟
+ function supportsFcm(worker){
+   return new Promise(resolve=>{
+     if(!worker){resolve(false);return;}
+     const channel=new MessageChannel(),t=setTimeout(()=>resolve(false),1500);
+     channel.port1.onmessage=()=>{clearTimeout(t);resolve(true);};
+     worker.postMessage('fcm-check',[channel.port2]);
+   });
+ }
+ async function fcmRegistration(){
+   const reg=await registerSW();
+   for(let i=0;i<30;i++){
+     if(await supportsFcm(reg.active))return reg;
+     // نسخة قديمة ما تزال نشطة: نفعّل النسخة المنتظرة
+     if(reg.waiting)reg.waiting.postMessage('skip');
+     else if(!reg.installing&&i%10===0)await reg.update().catch(()=>{});
+     await new Promise(r=>setTimeout(r,500));
+   }
+   throw fail('تعذّر تشغيل النسخة الجديدة من خدمة الإشعارات. أغلقي التطبيق ثم افتحيه وأعيدي المحاولة.');
+ }
+ async function enablePush(){
+   const messaging=await getMessagingOnce();
+   const registration=await fcmRegistration();
+   const token=await messaging.getToken({vapidKey:VAPID_KEY,serviceWorkerRegistration:registration});
+   if(!token)throw fail('لم يُرجع Firebase رمزًا للجهاز.');
+   fcmToken=token;
+   const upd=document.getElementById('upd');if(upd)upd.onclick=()=>location.reload();
+   try{localStorage.setItem(FCM_FLAG,'1');}catch(e){}
+   copyBtn.hidden=false;
+   showPush('✅ هذا الجهاز مسجَّل لاستقبال الإشعارات. إرسالها يحتاج إلى خادم موثوق أو أداة إرسال من Firebase.');
+   return registration;
+ }
+ function explain(error){
+   if(error&&error.friendly)return error.message;
+   if(!navigator.onLine)return 'أنتِ غير متصلة بالإنترنت؛ أعيدي المحاولة عند عودة الاتصال.';
+   return 'تعذّر تفعيل الإشعارات: '+(error?.code||error?.message||'خطأ غير معروف');
+ }
  notifyBtn.addEventListener('click',async()=>{
-   if(!('Notification' in window)){alert('هذا المتصفح لا يدعم إشعارات الويب.');return;}
+   if(busy)return;
+   if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){alert('هذا المتصفح لا يدعم إشعارات الويب.');return;}
    if(!isSecure){alert('يلزم فتح التطبيق من رابط HTTPS لتفعيل الإشعارات.');return;}
-   try{const permission=await Notification.requestPermission();status();if(permission==='granted'){
-      if('serviceWorker' in navigator){const reg=await navigator.serviceWorker.ready;await reg.showNotification('عالم فطّوم 🌿',{body:'أصبحت التذكيرات مسموحة على هذا الجهاز.',icon:'icons/icon-192.png',badge:'icons/icon-192.png',tag:'fatoum-permission'});}
-      else new Notification('عالم فطّوم 🌿',{body:'تم تفعيل الإشعارات.'});
-   }else alert('لم يتم منح إذن الإشعارات. يمكنك تغييره من إعدادات الموقع في Chrome.');}catch(e){alert('تعذّر تفعيل الإشعارات في هذا المتصفح.');}
+   busy=true;status();
+   try{
+     const permission=await Notification.requestPermission();
+     if(permission!=='granted'){
+       showPush(permission==='denied'?'🔕 الإشعارات محظورة. غيّري الإذن من إعدادات الموقع في Chrome.':'لم يُمنح إذن الإشعارات بعد.');
+       alert('لم يتم منح إذن الإشعارات. يمكنك تغييره من إعدادات الموقع في Chrome.');return;
+     }
+     showPush('⏳ جارٍ تسجيل الجهاز…');
+     const registration=await enablePush();
+     await registration.showNotification('عالم فطّوم 🌿',{body:'أصبحت التذكيرات مسموحة على هذا الجهاز.',icon:'icons/icon-192.png',badge:'icons/icon-192.png',tag:'fatoum-permission'});
+   }catch(error){console.warn('FCM:',error);showPush('⚠️ '+explain(error));}
+   finally{busy=false;status();}
  });
- if('serviceWorker' in navigator && isSecure){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').then(()=>{status();}).catch(()=>{statusText.textContent='تعذّر تسجيل خدمة العمل دون اتصال؛ تحقق من ملفات النشر.';}));}
+ copyBtn.addEventListener('click',async()=>{
+   try{await navigator.clipboard.writeText(fcmToken);toast('نُسخ رمز الجهاز. لا تنشريه.');}
+   catch(e){prompt('انسخي رمز الجهاز (لا تنشريه):',fcmToken);}
+ });
+ // تحديث الرمز بصمت لمن فعّلت الإشعارات سابقًا
+ window.addEventListener('load',async()=>{
+   let enabled=false;try{enabled=localStorage.getItem(FCM_FLAG)==='1';}catch(e){}
+   if(!enabled||!isSecure||!('Notification' in window)||Notification.permission!=='granted'||!('serviceWorker' in navigator)||busy)return;
+   busy=true;status();
+   try{await enablePush();}catch(error){console.warn('FCM:',error);showPush('⚠️ '+explain(error));}
+   finally{busy=false;status();}
+ });
+ if('serviceWorker' in navigator && isSecure){window.addEventListener('load',()=>registerSW().then(()=>{status();}).catch(()=>{statusText.textContent='تعذّر تسجيل خدمة العمل دون اتصال؛ تحقق من ملفات النشر.';}));}
  else status();
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)status();});
  // Keep local persistence explicit and warn if browser storage is under pressure.
