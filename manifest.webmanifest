@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "عالم فطّوم",
+  "short_name": "فطّوم",
+  "description": "مساحة شخصية للتعلم والحفظ والدراسة والإنجاز اليومي",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8e9ed",
+  "theme_color": "#b96e83",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
